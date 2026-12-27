@@ -8,7 +8,7 @@
         "guacamole-mcp-server"
       ],
       "env": {
-        "GUACAMOLE_URL": "https://guacamole.exemplo.com.br/guacamole",
+        "GUACAMOLE_URL": "https://guacamole.example.com/guacamole",
         "GUACAMOLE_USERNAME": "${GUACAMOLE_USERNAME}",
         "GUACAMOLE_PASSWORD": "${GUACAMOLE_PASSWORD}",
         "GUACAMOLE_VERIFY_SSL": "true"

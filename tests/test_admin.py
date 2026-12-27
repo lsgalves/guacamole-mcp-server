@@ -14,14 +14,14 @@ TREE = {
     "identifier": "ROOT", "name": "ROOT", "type": "ORGANIZATIONAL",
     "childConnections": [{"identifier": "17", "name": "STBWEB-07", "protocol": "rdp", "attributes": {}}],
     "childConnectionGroups": [{
-        "identifier": "1", "name": "Clientes", "type": "ORGANIZATIONAL",
+        "identifier": "1", "name": "Clients", "type": "ORGANIZATIONAL",
         "childConnectionGroups": [
             {"identifier": "2", "name": "Linux", "type": "ORGANIZATIONAL",
              "childConnections": [{"identifier": "650", "name": "L-24410-WEB-03", "protocol": "ssh", "attributes": {}}]},
             {"identifier": "3", "name": "Windows", "type": "ORGANIZATIONAL",
              "childConnections": [{"identifier": "419", "name": "W-24410-WEB-01", "protocol": "rdp",
                                    "attributes": {"winrm-enabled": "true"}}]},
-            {"identifier": "4", "name": "Vazio", "type": "ORGANIZATIONAL"},
+            {"identifier": "4", "name": "Empty", "type": "ORGANIZATIONAL"},
         ],
     }],
 }
@@ -38,28 +38,28 @@ PARAMETERS = {
     "419": {"hostname": "10.0.0.9", "port": "3389", "username": "Administrator", "password": "w1n"},
 }
 HISTORY = [
-    {"username": "ana", "remoteHost": "10.9.9.1", "startDate": 1760000000000, "endDate": 1760000600000, "connectionName": "L-24410-WEB-03"},
+    {"username": "emily", "remoteHost": "10.9.9.1", "startDate": 1760000000000, "endDate": 1760000600000, "connectionName": "L-24410-WEB-03"},
     {"username": "svc-mcp", "remoteHost": "10.9.9.2", "startDate": 1760100000000, "active": True, "connectionName": "L-24410-WEB-03"},
-    {"username": "bia", "remoteHost": "10.9.9.3", "startDate": 1750000000000, "endDate": 1750000600000, "connectionName": "L-24410-WEB-03"},
+    {"username": "ashley", "remoteHost": "10.9.9.3", "startDate": 1750000000000, "endDate": 1750000600000, "connectionName": "L-24410-WEB-03"},
 ]
 USERS = {
     "svc-mcp": {"username": "svc-mcp", "disabled": False, "attributes": {"guac-full-name": "MCP"}},
-    "joao": {"username": "joao", "disabled": False, "lastActive": 1760000000000,
-             "attributes": {"guac-full-name": "João Silva", "guac-email-address": "joao@example.com",
+    "john": {"username": "john", "disabled": False, "lastActive": 1760000000000,
+             "attributes": {"guac-full-name": "John Smith", "guac-email-address": "john@example.com",
                             "guac-totp-key-secret": "ABCDEF", "expired": "", "timezone": ""}},
     # Guacamole 1.5 and earlier: "disabled" is an attribute.
-    "legado": {"username": "legado", "attributes": {"disabled": "", "guac-full-name": "Legado"}},
+    "legacy": {"username": "legacy", "attributes": {"disabled": "", "guac-full-name": "Legacy"}},
 }
 PERMISSIONS = {
-    "joao": {"connectionPermissions": {"650": ["READ"], "999": ["READ"]}, "connectionGroupPermissions": {"3": ["READ"]},
-             "userPermissions": {"joao": ["READ"]}, "systemPermissions": []},
+    "john": {"connectionPermissions": {"650": ["READ"], "999": ["READ"]}, "connectionGroupPermissions": {"3": ["READ"]},
+             "userPermissions": {"john": ["READ"]}, "systemPermissions": []},
 }
 EFFECTIVE = {
     "svc-mcp": {"systemPermissions": ["CREATE_CONNECTION"], "connectionPermissions": {"650": ["READ", "UPDATE"], "419": ["READ", "UPDATE"], "17": ["READ"]}},
-    "joao": {"systemPermissions": ["CREATE_USER"], "connectionPermissions": {"650": ["READ"], "419": ["READ"]}},
+    "john": {"systemPermissions": ["CREATE_USER"], "connectionPermissions": {"650": ["READ"], "419": ["READ"]}},
 }
 USER_GROUPS = {"n2": {"identifier": "n2", "disabled": False, "attributes": {}}}
-MEMBERS = {"n2": ["joao"]}
+MEMBERS = {"n2": ["john"]}
 
 
 def denied(message="Permission denied."):
@@ -112,7 +112,7 @@ class FakeGuacamole:
         if route == "/self/userGroups":
             return httpx.Response(200, json=["n2"])
         if route == "/activeConnections":
-            return httpx.Response(200, json={"a1": {"identifier": "a1", "connectionIdentifier": "650", "username": "ana",
+            return httpx.Response(200, json={"a1": {"identifier": "a1", "connectionIdentifier": "650", "username": "emily",
                                                     "remoteHost": "10.9.9.1", "startDate": 1760000000000}})
         if route == "/connections" and method == "POST":
             return httpx.Response(200, json=body | {"identifier": "1000"})
@@ -134,7 +134,7 @@ class FakeGuacamole:
         if m := re.fullmatch(r"/connectionGroups/(\w+)", route):
             if method in ("PUT", "DELETE"):
                 return httpx.Response(204)
-            return httpx.Response(200, json={"identifier": m[1], "name": "Vazio", "parentIdentifier": "1",
+            return httpx.Response(200, json={"identifier": m[1], "name": "Empty", "parentIdentifier": "1",
                                              "type": "ORGANIZATIONAL", "attributes": {"max-connections": ""}})
         if route == "/users":
             if method == "POST":
@@ -214,7 +214,7 @@ async def test_permission_denied_does_not_log_in_again(guac):
 async def test_expired_token_logs_in_again(guac):
     await server.list_users()
     guac.expire_tokens()
-    assert [u["username"] for u in await server.list_users()] == ["joao", "legado", "svc-mcp"]
+    assert [u["username"] for u in await server.list_users()] == ["john", "legacy", "svc-mcp"]
     assert guac.logins == 2
 
 
@@ -234,11 +234,11 @@ async def test_current_user_shows_what_it_may_administer(guac):
 
 async def test_get_connection_masks_secrets_and_sorts_history(guac):
     conn = await server.get_connection("WEB-03", history_limit=2)
-    assert conn["group"] == "Clientes/Linux" and conn["parent_identifier"] == "2"
+    assert conn["group"] == "Clients/Linux" and conn["parent_identifier"] == "2"
     assert conn["parameters"]["hostname"] == "10.0.0.3"
     assert conn["parameters"]["password"] == "***" and conn["parameters"]["private-key"] == "***"
     assert "attributes" not in conn  # only empty attributes: left out
-    assert [h["username"] for h in conn["history"]] == ["svc-mcp", "ana"]
+    assert [h["username"] for h in conn["history"]] == ["svc-mcp", "emily"]
     assert "s3cret" not in json.dumps(conn)
 
 
@@ -264,7 +264,7 @@ async def test_update_connection_merges_with_current_settings(guac):
 
 
 async def test_update_connection_moves_and_sets_attributes(guac):
-    await server.update_connection("W-24410-WEB-01", group="Clientes/Linux", attributes={"winrm-enabled": False})
+    await server.update_connection("W-24410-WEB-01", group="Clients/Linux", attributes={"winrm-enabled": False})
     _, _, body = guac.writes()[0]
     assert body["parentIdentifier"] == "2"
     assert body["attributes"] == {"winrm-enabled": "", "winrm-port": "5985"}
@@ -286,63 +286,63 @@ async def test_changes_refuse_the_mask_and_partial_names(guac):
 async def test_create_connection_in_group_path(guac):
     result = await server.create_connection(
         "L-24410-DB-01", "ssh", {"hostname": "10.0.0.5", "port": 22, "username": "remops", "password": "p"},
-        group="Clientes/Linux", attributes={"max-connections": 2},
+        group="Clients/Linux", attributes={"max-connections": 2},
     )
     method, path, body = guac.writes()[0]
     assert (method, path) == ("POST", "/session/data/mysql/connections")
     assert body == {"parentIdentifier": "2", "name": "L-24410-DB-01", "protocol": "ssh",
                     "parameters": {"hostname": "10.0.0.5", "port": "22", "username": "remops", "password": "p"},
                     "attributes": {"max-connections": "2"}}
-    assert result == {"created": "Clientes/Linux/L-24410-DB-01", "identifier": "1000", "protocol": "ssh", "data_source": "mysql"}
+    assert result == {"created": "Clients/Linux/L-24410-DB-01", "identifier": "1000", "protocol": "ssh", "data_source": "mysql"}
     with pytest.raises(GuacamoleError, match="No connection group"):
         await server.create_connection("x", "ssh", {}, group="Linu")
 
 
 async def test_connection_groups(guac):
     groups = await server.list_connection_groups()
-    assert [g["path"] for g in groups] == ["ROOT", "Clientes", "Clientes/Linux", "Clientes/Vazio", "Clientes/Windows"]
+    assert [g["path"] for g in groups] == ["ROOT", "Clients", "Clients/Empty", "Clients/Linux", "Clients/Windows"]
     with pytest.raises(GuacamoleError, match="deletes everything inside"):
-        await server.delete_connection_group("Clientes/Linux")
+        await server.delete_connection_group("Clients/Linux")
     with pytest.raises(GuacamoleError, match="ROOT"):
         await server.delete_connection_group("ROOT")
     with pytest.raises(GuacamoleError, match="into itself"):
-        await server.update_connection_group("Clientes", parent="Clientes/Linux")
+        await server.update_connection_group("Clients", parent="Clients/Linux")
     assert guac.writes() == []
-    assert await server.delete_connection_group("Vazio") == {"deleted": "Clientes/Vazio", "identifier": "4"}
-    await server.update_connection_group("Clientes/Vazio", parent="ROOT")
+    assert await server.delete_connection_group("Empty") == {"deleted": "Clients/Empty", "identifier": "4"}
+    await server.update_connection_group("Clients/Empty", parent="ROOT")
     _, _, body = guac.writes()[-1]
-    assert body == {"parentIdentifier": "ROOT", "name": "Vazio", "type": "ORGANIZATIONAL", "attributes": {"max-connections": ""}}
-    created = await server.create_connection_group("24410 - ACME", parent="Clientes/Linux")
-    assert created == {"created": "Clientes/Linux/24410 - ACME", "identifier": "50", "type": "ORGANIZATIONAL"}
+    assert body == {"parentIdentifier": "ROOT", "name": "Empty", "type": "ORGANIZATIONAL", "attributes": {"max-connections": ""}}
+    created = await server.create_connection_group("24410 - ACME", parent="Clients/Linux")
+    assert created == {"created": "Clients/Linux/24410 - ACME", "identifier": "50", "type": "ORGANIZATIONAL"}
 
 
 async def test_get_user_names_permissions_and_masks_secrets(guac):
-    user = await server.get_user("joao", include_effective=True)
-    assert user["full_name"] == "João Silva" and user["disabled"] is False
+    user = await server.get_user("john", include_effective=True)
+    assert user["full_name"] == "John Smith" and user["disabled"] is False
     assert user["attributes"] == {"guac-totp-key-secret": "***"}
     assert user["user_groups"] == ["n2"]
     assert user["permissions"]["connections"] == {
-        "Clientes/Linux/L-24410-WEB-03 (id 650)": ["READ"], "not visible (id 999)": ["READ"],
+        "Clients/Linux/L-24410-WEB-03 (id 650)": ["READ"], "not visible (id 999)": ["READ"],
     }
-    assert user["permissions"]["connection_groups"] == {"Clientes/Windows (id 3)": ["READ"]}
+    assert user["permissions"]["connection_groups"] == {"Clients/Windows (id 3)": ["READ"]}
     assert user["effective_system_permissions"] == ["CREATE_USER"]
     assert len(user["effective_permissions"]["connections"]) == 2
     assert "ABCDEF" not in json.dumps(user)
     with pytest.raises(GuacamoleError, match="No such user"):
-        await server.get_user("ninguem")
+        await server.get_user("nobody")
 
 
 async def test_update_user_keeps_what_was_not_given(guac):
-    await server.update_user("joao", attributes={"guac-email-address": "j@example.com"})
+    await server.update_user("john", attributes={"guac-email-address": "j@example.com"})
     _, path, body = guac.writes()[0]
-    assert path == "/session/data/mysql/users/joao"
+    assert path == "/session/data/mysql/users/john"
     assert body["disabled"] is False and "password" not in body
-    assert body["attributes"] == USERS["joao"]["attributes"] | {"guac-email-address": "j@example.com"}
-    await server.update_user("joao", disabled=True, password="nova")
+    assert body["attributes"] == USERS["john"]["attributes"] | {"guac-email-address": "j@example.com"}
+    await server.update_user("john", disabled=True, password="new")
     _, _, body = guac.writes()[1]
-    assert body["disabled"] is True and body["password"] == "nova"
+    assert body["disabled"] is True and body["password"] == "new"
     # Guacamole 1.5: disabled is an attribute.
-    await server.update_user("legado", disabled=True)
+    await server.update_user("legacy", disabled=True)
     _, _, body = guac.writes()[2]
     assert "disabled" not in body and body["attributes"]["disabled"] == "true"
 
@@ -353,40 +353,40 @@ async def test_users_refuse_self_lockout_and_bad_passwords(guac):
     with pytest.raises(GuacamoleError, match="logs in with"):
         await server.update_user("svc-mcp", disabled=True)
     with pytest.raises(GuacamoleError, match="actual password"):
-        await server.create_user("maria", password="")
+        await server.create_user("mary", password="")
     with pytest.raises(GuacamoleError, match="actual password"):
-        await server.update_user("joao", password="***")
+        await server.update_user("john", password="***")
     assert guac.writes() == []
-    assert await server.create_user("maria", attributes={"guac-full-name": "Maria", "expired": True}) == {"created": "maria", "password": "none"}
-    assert guac.writes()[0][2] == {"username": "maria", "attributes": {"guac-full-name": "Maria", "expired": "true"}}
+    assert await server.create_user("mary", attributes={"guac-full-name": "Mary", "expired": True}) == {"created": "mary", "password": "none"}
+    assert guac.writes()[0][2] == {"username": "mary", "attributes": {"guac-full-name": "Mary", "expired": "true"}}
 
 
 async def test_update_permissions_builds_one_patch(guac):
-    result = await server.update_permissions(target_type="connection", target="L-24410-WEB-03", grant=["READ"], user="joao")
-    assert guac.writes() == [("PATCH", "/session/data/mysql/users/joao/permissions",
+    result = await server.update_permissions(target_type="connection", target="L-24410-WEB-03", grant=["READ"], user="john")
+    assert guac.writes() == [("PATCH", "/session/data/mysql/users/john/permissions",
                               [{"op": "add", "path": "/connectionPermissions/650", "value": "READ"}])]
-    assert result == {"user": "joao", "target_type": "connection", "target": "Clientes/Linux/L-24410-WEB-03", "granted": ["READ"]}
-    await server.update_permissions(target_type="connection_group", target="Clientes/Windows", grant=["READ"], revoke=["UPDATE"], user_group="n2")
+    assert result == {"user": "john", "target_type": "connection", "target": "Clients/Linux/L-24410-WEB-03", "granted": ["READ"]}
+    await server.update_permissions(target_type="connection_group", target="Clients/Windows", grant=["READ"], revoke=["UPDATE"], user_group="n2")
     assert guac.writes()[1] == ("PATCH", "/session/data/mysql/userGroups/n2/permissions", [
         {"op": "add", "path": "/connectionGroupPermissions/3", "value": "READ"},
         {"op": "remove", "path": "/connectionGroupPermissions/3", "value": "UPDATE"},
     ])
-    await server.update_permissions(target_type="system", grant=["CREATE_USER"], user="joao")
+    await server.update_permissions(target_type="system", grant=["CREATE_USER"], user="john")
     assert guac.writes()[2][2] == [{"op": "add", "path": "/systemPermissions", "value": "CREATE_USER"}]
 
 
 async def test_update_permissions_validates_before_patching(guac):
     cases = [
-        (dict(target_type="system", grant=["READ"], user="joao"), "cannot be used"),
-        (dict(target_type="connection", target="L-24410-WEB-03", grant=["CREATE_USER"], user="joao"), "cannot be used"),
+        (dict(target_type="system", grant=["READ"], user="john"), "cannot be used"),
+        (dict(target_type="connection", target="L-24410-WEB-03", grant=["CREATE_USER"], user="john"), "cannot be used"),
         (dict(target_type="connection", target="L-24410-WEB-03", grant=["READ"]), "exactly one"),
-        (dict(target_type="connection", target="L-24410-WEB-03", grant=["READ"], user="joao", user_group="n2"), "exactly one"),
-        (dict(target_type="connection", grant=["READ"], user="joao"), "target"),
-        (dict(target_type="system", target="x", grant=["AUDIT"], user="joao"), "no target"),
-        (dict(target_type="connection", target="WEB-03", grant=["READ"], user="joao"), "exact"),
-        (dict(target_type="user", target="ninguem", grant=["READ"], user="joao"), "No such user"),
-        (dict(target_type="connection", target="L-24410-WEB-03", grant=["READ"], user="ninguem"), "No such user"),
-        (dict(target_type="connection", target="L-24410-WEB-03", grant=["READ"], revoke=["READ"], user="joao"), "both"),
+        (dict(target_type="connection", target="L-24410-WEB-03", grant=["READ"], user="john", user_group="n2"), "exactly one"),
+        (dict(target_type="connection", grant=["READ"], user="john"), "target"),
+        (dict(target_type="system", target="x", grant=["AUDIT"], user="john"), "no target"),
+        (dict(target_type="connection", target="WEB-03", grant=["READ"], user="john"), "exact"),
+        (dict(target_type="user", target="nobody", grant=["READ"], user="john"), "No such user"),
+        (dict(target_type="connection", target="L-24410-WEB-03", grant=["READ"], user="nobody"), "No such user"),
+        (dict(target_type="connection", target="L-24410-WEB-03", grant=["READ"], revoke=["READ"], user="john"), "both"),
     ]
     for kwargs, message in cases:
         with pytest.raises(GuacamoleError, match=message):
@@ -395,11 +395,11 @@ async def test_update_permissions_validates_before_patching(guac):
 
 
 async def test_group_members_reports_what_was_not_applied(guac):
-    result = await server.update_group_members("n2", add_users=["legado", "ninguem"], remove_users=["joao"])
-    assert result == {"group": "n2", "member_users": ["legado"], "not_applied": ["ninguem"]}
+    result = await server.update_group_members("n2", add_users=["legacy", "nobody"], remove_users=["john"])
+    assert result == {"group": "n2", "member_users": ["legacy"], "not_applied": ["nobody"]}
     group = await server.get_user_group("n2")
-    assert group["member_users"] == ["legado"]
-    assert group["permissions"] == {"connection_groups": {"Clientes/Linux (id 2)": ["READ"]}}
+    assert group["member_users"] == ["legacy"]
+    assert group["permissions"] == {"connection_groups": {"Clients/Linux (id 2)": ["READ"]}}
 
 
 async def test_user_group_disable_keeps_attributes(guac):
@@ -408,9 +408,9 @@ async def test_user_group_disable_keeps_attributes(guac):
 
 
 async def test_active_connections_are_named(guac):
-    assert await server.list_active_connections("ana") == [{
-        "identifier": "a1", "connection": "Clientes/Linux/L-24410-WEB-03", "connection_identifier": "650",
-        "username": "ana", "remote_host": "10.9.9.1", "started": _timestamp(1760000000000), "data_source": "mysql",
+    assert await server.list_active_connections("emily") == [{
+        "identifier": "a1", "connection": "Clients/Linux/L-24410-WEB-03", "connection_identifier": "650",
+        "username": "emily", "remote_host": "10.9.9.1", "started": _timestamp(1760000000000), "data_source": "mysql",
     }]
 
 

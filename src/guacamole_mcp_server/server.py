@@ -248,7 +248,7 @@ CREATE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHi
 # Overwrites or removes state; repeating the call leaves the same final state.
 CHANGE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False)
 # Same, but the target is looked up by identifier, name or path: once it is renamed or deleted, the
-# same text may match another object (e.g. "Linux", then "Clientes/Linux"), so repeating is not safe.
+# same text may match another object (e.g. "Linux", then "Clients/Linux"), so repeating is not safe.
 CHANGE_BY_LOOKUP = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False)
 EXECUTE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True)
 
@@ -462,7 +462,7 @@ async def create_connection(
         parameters: Connection parameters, e.g. {"hostname": "10.0.0.3", "port": 22,
             "username": "remops", "password": "..."}; RDP usually adds "security", "ignore-cert"
             and "domain". Nothing is added by default (e.g. session recording parameters).
-        group: Parent connection group: exact path ("Clientes/Linux/24410 - ACME"), name,
+        group: Parent connection group: exact path ("Clients/Linux/24410 - ACME"), name,
             identifier or ROOT.
         attributes: Connection attributes, e.g. {"max-connections": 2} or, for the
             guacamole-winrm extension, {"winrm-enabled": true, "winrm-port": 5985}.
@@ -513,8 +513,8 @@ async def create_connection_group(
     """Create a connection group. CHANGES GUACAMOLE: only when the user asked for this change.
 
     Args:
-        name: Group name (e.g. "24410 - ACME LTDA").
-        parent: Parent group: exact path ("Clientes/Linux"), name, identifier or ROOT.
+        name: Group name (e.g. "24410 - ACME LTD").
+        parent: Parent group: exact path ("Clients/Linux"), name, identifier or ROOT.
         type: ORGANIZATIONAL (a folder) or BALANCING (load balancing among its connections).
         attributes: Group attributes, e.g. {"max-connections": 10}.
     """
@@ -667,7 +667,7 @@ async def update_permissions(
     """Grant or revoke permissions of a user or user group on one target. CHANGES GUACAMOLE:
     only when the user asked for this change.
 
-    Example: access to a server = update_permissions(user="joao", target_type="connection",
+    Example: access to a server = update_permissions(user="john", target_type="connection",
     target="L-24410-WEB-03", grant=["READ"]); a whole folder = target_type="connection_group".
 
     Args:

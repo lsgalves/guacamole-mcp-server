@@ -1,226 +1,227 @@
 # guacamole-mcp-server
 
-Servidor MCP que permite ao Claude Code executar comandos em servidores acessíveis pelo
-**Apache Guacamole**: Linux via conexões **SSH** e Windows via conexões **RDP com WinRM**
-(extensão **guacamole-winrm**). Também consulta e administra o próprio Guacamole (conexões,
-grupos, usuários e permissões), no limite das permissões do usuário configurado. Basta pedir:
+MCP server that lets Claude Code run commands on servers reachable through
+**Apache Guacamole**: Linux via **SSH** connections and Windows via **RDP connections with WinRM**
+(**guacamole-winrm** extension). It also queries and administers Guacamole itself (connections,
+groups, users and permissions), within the permissions of the configured user. Just ask:
 
-> Analise o servidor `web-server-01` para ver por que o nginx está retornando 502
+> Analyse the server `web-server-01` to find out why nginx is returning 502
 
-e o Claude encontra a conexão no Guacamole, executa os comandos através dele e investiga. Ou:
+and Claude finds the connection in Guacamole, runs the commands through it and investigates. Or:
 
-> Dê acesso de leitura ao usuário `joao` em todas as conexões do grupo `Clientes/Linux/24410 - ACME`
+> Give the user `john` read access to every connection in the group `Clients/Linux/24410 - ACME`
 
-## Como funciona — SSH (Linux)
+## How it works — SSH (Linux)
 
-Tudo passa pelo Guacamole — a máquina onde o MCP roda **não precisa** alcançar os servidores
-via SSH nem conhecer as credenciais deles; basta acessar a interface web do Guacamole.
+Everything goes through Guacamole — the machine running the MCP server **does not need** to reach
+the servers over SSH or know their credentials; access to the Guacamole web interface is enough.
 
-1. Autentica na API REST (`/api/tokens`) e lista as conexões da árvore de cada *data source*.
-2. Abre o túnel WebSocket (`/websocket-tunnel`), igual ao navegador faz.
-3. Envia o comando para o terminal por um *pipe stream* de entrada chamado `STDIN`
-   (mesmo mecanismo do `guacctl`).
-4. Captura a saída com as sequências OSC privadas do terminal do guacd
-   (`ESC]482202;…` abre um *pipe stream* de saída, `ESC]482203;` fecha). O comando é
-   enviado em base64 e envolvido assim:
+1. Authenticates with the REST API (`/api/tokens`) and lists the connections in the tree of each
+   *data source*.
+2. Opens the WebSocket tunnel (`/websocket-tunnel`), just like the browser does.
+3. Sends the command to the terminal through an inbound *pipe stream* named `STDIN`
+   (the same mechanism `guacctl` uses).
+4. Captures the output with the private OSC sequences of guacd's terminal
+   (`ESC]482202;…` opens an outbound *pipe stream*, `ESC]482203;` closes it). The command is
+   sent in base64 and wrapped like this:
 
    ```sh
-    printf '\033]482202;2;guac-mcp-<id>\007'; eval "$(printf %s <base64> | base64 -d)" </dev/null 2>&1; printf '\n<marcador-rc>%s\n' "$?"; printf '\033]482203;\007'
+    printf '\033]482202;2;guac-mcp-<id>\007'; eval "$(printf %s <base64> | base64 -d)" </dev/null 2>&1; printf '\n<rc-marker>%s\n' "$?"; printf '\033]482203;\007'
    ```
 
-   Assim a saída chega como texto (stdout+stderr) junto com o *exit code*, em vez de pixels.
+   This way the output arrives as text (stdout+stderr) along with the exit code, instead of pixels.
 
-A sessão SSH fica aberta entre chamadas (`cd` e variáveis persistem) e é fechada após
-inatividade.
+The SSH session stays open between calls (`cd` and variables persist) and is closed after a period
+of inactivity.
 
-## Como funciona — WinRM (Windows)
+## How it works — WinRM (Windows)
 
-Conexões RDP com **Habilitar WinRM** marcado (atributo `winrm-enabled=true`) usam o endpoint
-da extensão `guacamole-winrm`:
-`POST /api/session/ext/{dataSource}/connections/{id}/execute` com `{command, cwd}`, que retorna
-`{stdout, stderr, exitCode, cwd}`. Host e credenciais ficam dentro do Guacamole.
+RDP connections with **Enable WinRM** checked (attribute `winrm-enabled=true`) use the endpoint
+of the `guacamole-winrm` extension:
+`POST /api/session/ext/{dataSource}/connections/{id}/execute` with `{command, cwd}`, which returns
+`{stdout, stderr, exitCode, cwd}`. Host and credentials stay inside Guacamole.
 
-- Os comandos são **PowerShell** (`list_connections` informa `"shell": "powershell"`).
-- **Cada chamada é um processo PowerShell novo**: só o diretório atual persiste (o MCP reenvia o
-  `cwd` retornado); variáveis, funções e módulos se perdem. As instruções do MCP avisam o Claude
-  para juntar passos dependentes no mesmo comando.
-- A saída só chega no fim. Se passar de `timeout_seconds`, o MCP desiste de esperar, mas o
-  comando **continua rodando** no Windows (a extensão não permite cancelar).
-- Requer a versão da extensão que executa o comando como script block com dot-source e
-  saída em UTF-8; versões anteriores descartavam erros não-terminantes e corrompiam acentos.
-- O usuário do Guacamole usado pelo MCP precisa de permissão de **edição** na conexão RDP
-  (sem ela a extensão não revela o host).
+- Commands are **PowerShell** (`list_connections` reports `"shell": "powershell"`).
+- **Each call is a new PowerShell process**: only the current directory persists (the MCP server
+  sends back the returned `cwd`); variables, functions and modules are lost. The MCP instructions
+  tell Claude to combine dependent steps in the same command.
+- Output only arrives at the end. If it takes longer than `timeout_seconds`, the MCP server stops
+  waiting, but the command **keeps running** on Windows (the extension does not allow cancelling).
+- Requires the version of the extension that runs the command as a dot-sourced script block with
+  UTF-8 output; earlier versions discarded non-terminating errors and corrupted accented characters.
+- The Guacamole user the MCP server logs in with needs **update** permission on the RDP connection
+  (without it the extension does not reveal the host).
 
-## Ferramentas expostas
+## Exposed tools
 
-| Ferramenta | Descrição |
+| Tool | Description |
 |---|---|
-| `list_connections(search?, include_all?)` | Lista conexões SSH e RDP com WinRM (nome, id, grupo, data source, `shell`) |
-| `run_command(connection, command, timeout_seconds?, shell?)` | Executa um comando e retorna saída + exit code. `connection` aceita nome exato, parte única do nome, `grupo/nome` ou identificador. `shell` (`posix`/`powershell`) declara a linguagem do comando: se não bater com a conexão, nada é executado — é o que permite a um hook de segurança classificar o comando com a gramática certa |
-| `list_sessions()` | Sessões abertas pelo MCP |
-| `close_session(connection)` | Fecha a sessão de uma conexão |
+| `list_connections(search?, include_all?)` | Lists SSH connections and RDP connections with WinRM (name, id, group, data source, `shell`) |
+| `run_command(connection, command, timeout_seconds?, shell?)` | Runs a command and returns output + exit code. `connection` accepts an exact name, a unique part of the name, `group/name` or an identifier. `shell` (`posix`/`powershell`) declares the language of the command: if it does not match the connection, nothing is executed — this is what lets a security hook classify the command with the right grammar |
+| `list_sessions()` | Sessions opened by the MCP server |
+| `close_session(connection)` | Closes the session of a connection |
 
-Em timeout, no SSH o comando recebe Ctrl+C e a saída parcial é retornada; no WinRM, veja acima.
+On timeout, over SSH the command receives Ctrl+C and the partial output is returned; for WinRM, see above.
 
-### Administração do Guacamole
+### Guacamole administration
 
-As ferramentas abaixo usam a API REST (`/api/session/data/{dataSource}/...`) **como o usuário
-configurado**. Quem decide o que é permitido é o próprio Guacamole: permissões de sistema
-(`ADMINISTER`, `CREATE_USER`, `CREATE_CONNECTION`...) e `UPDATE`/`DELETE`/`ADMINISTER` em cada
-objeto. O que o usuário não pode fazer volta como erro HTTP 403 com o nome do usuário. O mesmo
-servidor atende um usuário só de leitura e um administrador; `get_current_user` mostra as
-permissões.
+The tools below use the REST API (`/api/session/data/{dataSource}/...`) **as the configured
+user**. Guacamole itself decides what is allowed: system permissions
+(`ADMINISTER`, `CREATE_USER`, `CREATE_CONNECTION`...) and `UPDATE`/`DELETE`/`ADMINISTER` on each
+object. What the user may not do comes back as an HTTP 403 error with the username. The same
+server works for a read-only user and for an administrator; `get_current_user` shows the
+permissions.
 
-| Ferramenta | Descrição |
+| Tool | Description |
 |---|---|
-| `get_current_user()` | Usuário do MCP, grupos, permissões de sistema e em quantos objetos tem cada permissão |
-| `get_connection(connection, history_limit?)` | Protocolo, grupo, parâmetros (hostname, porta, usuário...), atributos e últimas sessões. Parâmetros exigem `UPDATE` na conexão |
-| `list_connection_groups(search?)` | Grupos de conexão com caminho, id, tipo e quantidade de filhos |
-| `list_active_connections(search?)` | Sessões abertas agora: conexão, usuário, IP de origem, início |
-| `list_users(search?)` / `get_user(username, history_limit?, include_effective?)` | Usuários; detalhe com grupos, permissões (ids viram nomes), permissões efetivas e últimos logins |
-| `list_user_groups(search?)` / `get_user_group(group)` | Grupos de usuários; detalhe com membros, grupos pais e permissões |
-| `create_connection` / `update_connection` / `delete_connection` | Cria, renomeia, move (`group`) ou altera parâmetros e atributos de uma conexão |
-| `create_connection_group` / `update_connection_group` / `delete_connection_group` | Pastas de conexões. Grupo com conteúdo não é apagado (o Guacamole apagaria tudo dentro) |
-| `create_user` / `update_user` / `delete_user` | Usuários: senha, ativar/desativar (`disabled`), atributos (nome, e-mail, validade...) |
-| `create_user_group` / `update_user_group` / `delete_user_group` | Grupos de usuários |
-| `update_group_members(group, add_users?, remove_users?, add_groups?, remove_groups?)` | Membros de um grupo; `not_applied` lista o que o Guacamole ignorou (nome inexistente) |
-| `update_permissions(target_type, target?, grant?, revoke?, user? \| user_group?)` | Concede ou revoga permissões em conexão, grupo de conexão, usuário, grupo de usuários ou de sistema |
+| `get_current_user()` | The MCP server's user, its groups, system permissions and on how many objects it holds each permission |
+| `get_connection(connection, history_limit?)` | Protocol, group, parameters (hostname, port, username...), attributes and latest sessions. Parameters require `UPDATE` on the connection |
+| `list_connection_groups(search?)` | Connection groups with path, id, type and number of children |
+| `list_active_connections(search?)` | Sessions open right now: connection, user, source IP, start time |
+| `list_users(search?)` / `get_user(username, history_limit?, include_effective?)` | Users; details with groups, permissions (ids become names), effective permissions and latest logins |
+| `list_user_groups(search?)` / `get_user_group(group)` | User groups; details with members, parent groups and permissions |
+| `create_connection` / `update_connection` / `delete_connection` | Creates, renames, moves (`group`), changes the parameters and attributes of, or deletes a connection |
+| `create_connection_group` / `update_connection_group` / `delete_connection_group` | Connection folders. A group with contents is not deleted (Guacamole would delete everything inside it) |
+| `create_user` / `update_user` / `delete_user` | Users: password, enable/disable (`disabled`), attributes (name, e-mail, validity...) |
+| `create_user_group` / `update_user_group` / `delete_user_group` | User groups |
+| `update_group_members(group, add_users?, remove_users?, add_groups?, remove_groups?)` | Members of a group; `not_applied` lists what Guacamole ignored (name does not exist) |
+| `update_permissions(target_type, target?, grant?, revoke?, user? \| user_group?)` | Grants or revokes permissions on a connection, connection group, user or user group, or system permissions |
 
-- **Alterações mesclam.** O `PUT` do Guacamole substitui o objeto inteiro (parâmetros, atributos,
-  `disabled`); o MCP lê o objeto atual e muda só os campos informados. `null` limpa um parâmetro
-  ou atributo; booleanos viram `"true"`/vazio, como o Guacamole grava.
-- **Nome exato nas alterações.** Leitura aceita parte única do nome; alteração exige nome exato,
-  `grupo/nome` ou identificador (conexão) e caminho, nome ou identificador (grupo de conexão).
-- **Segredos mascarados.** Senhas, chaves privadas, passphrases, segredo de TOTP e configuração do
-  Keeper aparecem como `***`. Um valor `***` numa alteração é recusado (é a máscara, não o valor).
-- **Sessões.** Alterar ou apagar uma conexão fecha a sessão aberta nela pelo MCP; o próximo
-  `run_command` já usa a configuração nova.
-- **Proteções.** O MCP não apaga nem desativa o próprio usuário e não move um grupo para dentro
-  dele mesmo.
-- **Data source.** Usuários, grupos e conexões novas ficam no primeiro de
-  `GUACAMOLE_DATA_SOURCES` ou, sem ele, no data source que autenticou o usuário (`mysql` numa
-  instalação com banco). Com LDAP + MySQL, defina `GUACAMOLE_DATA_SOURCES=mysql`.
-- **Sem padrões automáticos.** `create_connection` não acrescenta parâmetros (gravação de sessão,
-  drive, typescript): passe os que o padrão da equipe exige.
-- Compatível com Guacamole 1.6 (`disabled` como propriedade) e anteriores (`disabled` como
-  atributo).
+- **Changes are merged.** Guacamole's `PUT` replaces the whole object (parameters, attributes,
+  `disabled`); the MCP server reads the current object and changes only the given fields. `null`
+  clears a parameter or attribute; booleans become `"true"`/empty, as Guacamole stores them.
+- **Exact names for changes.** Reads accept a unique part of the name; changes require an exact name,
+  `group/name` or identifier (connection), or a path, name or identifier (connection group).
+- **Masked secrets.** Passwords, private keys, passphrases, the TOTP secret and the Keeper
+  configuration are shown as `***`. A `***` value in a change is refused (it is the mask, not the value).
+- **Sessions.** Changing or deleting a connection closes the session the MCP server has open on it;
+  after a change, the next `run_command` already uses the new settings.
+- **Safeguards.** The MCP server does not delete or disable its own user and does not move a group
+  into itself.
+- **Data source.** New users, groups and connections go to the first of
+  `GUACAMOLE_DATA_SOURCES` or, without it, to the data source that authenticated the user (`mysql` on
+  an installation with a database). With LDAP + MySQL, set `GUACAMOLE_DATA_SOURCES=mysql`.
+- **No automatic defaults.** `create_connection` does not add parameters (session recording,
+  drive, typescript): pass the ones your team's standard requires.
+- Compatible with Guacamole 1.6 (`disabled` as a property) and earlier (`disabled` as an
+  attribute).
 
-## Instalação
+## Installation
 
-Requer apenas o [uv](https://docs.astral.sh/uv/getting-started/installation/) — não é preciso
-clonar o repositório. O `uvx` baixa o código do Git, cria um ambiente isolado em cache (e
-instala o Python 3.12 se faltar) e executa o servidor localmente, com as **suas** credenciais
-do Guacamole.
+Only [uv](https://docs.astral.sh/uv/getting-started/installation/) is required — there is no need
+to clone the repository. `uvx` downloads the code from Git, creates an isolated cached environment
+(and installs Python 3.12 if missing) and runs the server locally, with **your** Guacamole
+credentials.
 
 ```sh
 claude mcp add guacamole \
-  -e GUACAMOLE_URL=https://guacamole.exemplo.com.br/guacamole \
-  -e GUACAMOLE_USERNAME=seu.usuario \
-  -e GUACAMOLE_PASSWORD='sua-senha' \
+  -e GUACAMOLE_URL=https://guacamole.example.com/guacamole \
+  -e GUACAMOLE_USERNAME=your.username \
+  -e GUACAMOLE_PASSWORD='your-password' \
   -- uvx --from git+https://github.com/lsgalves/guacamole-mcp-server@v0.3.0 guacamole-mcp-server
 ```
 
-Ou em `.mcp.json` (veja `.mcp.json.example`). Evite versionar a senha: use
-`"GUACAMOLE_PASSWORD": "${GUACAMOLE_PASSWORD}"` e exporte a variável no shell.
+Or in `.mcp.json` (see `.mcp.json.example`). Avoid committing the password: use
+`"GUACAMOLE_PASSWORD": "${GUACAMOLE_PASSWORD}"` and export the variable in your shell.
 
-- **Repositório privado:** o `uv` usa as credenciais do Git da sua máquina. Com chave SSH, use
+- **Private repository:** `uv` uses your machine's Git credentials. With an SSH key, use
   `git+ssh://git@github.com/lsgalves/guacamole-mcp-server.git@v0.3.0`.
-- **Versões:** o sufixo `@v0.3.0` fixa uma tag. Para atualizar, troque a tag na configuração.
-  Sem tag, o `uvx` usa a branch padrão e mantém em cache a versão baixada; rode
-  `uvx --refresh --from git+... guacamole-mcp-server` para buscar a mais recente.
+- **Versions:** the `@v0.3.0` suffix pins a tag. To upgrade, change the tag in the configuration.
+  Without a tag, `uvx` uses the default branch and keeps the downloaded version cached; run
+  `uvx --refresh --from git+... guacamole-mcp-server` to fetch the latest one.
 
-### Desenvolvimento
+### Development
 
-Para rodar a partir de um clone local (alterações no código valem na hora):
+To run from a local clone (code changes take effect the next time the server starts):
 
 ```sh
-claude mcp add guacamole -e ... -- uv run --project /caminho/para/guacamole-mcp-server guacamole-mcp-server
+claude mcp add guacamole -e ... -- uv run --project /path/to/guacamole-mcp-server guacamole-mcp-server
 ```
 
-### Publicar uma nova versão
+### Releasing a new version
 
-Atualize `version` em `pyproject.toml`, faça commit e crie a tag correspondente:
+Update `version` in `pyproject.toml`, commit and create the matching tag:
 
 ```sh
 git tag v0.3.0 && git push origin v0.3.0
 ```
 
-### Variáveis de ambiente
+### Environment variables
 
-| Variável | Padrão | Descrição |
+| Variable | Default | Description |
 |---|---|---|
-| `GUACAMOLE_URL` | — | URL base, incluindo o contexto (ex.: `https://host/guacamole`) |
-| `GUACAMOLE_USERNAME` / `GUACAMOLE_PASSWORD` | — | Usuário do Guacamole |
-| `GUACAMOLE_VERIFY_SSL` | `true` | `false` para certificados autoassinados |
-| `GUACAMOLE_DATA_SOURCES` | todas | Ex.: `mysql,ldap` para restringir |
-| `GUACAMOLE_COMMAND_TIMEOUT` | `60` | Timeout padrão por comando (s) |
-| `GUACAMOLE_SESSION_IDLE_TIMEOUT` | `900` | Fecha sessões ociosas após N s |
-| `GUACAMOLE_LOG_LEVEL` | `WARNING` | Log em stderr |
-| `MCP_TRANSPORT` | `stdio` | `http` para servir via Streamable HTTP (veja abaixo) |
-| `MCP_HOST` / `MCP_PORT` | `127.0.0.1` / `8000` | Endereço do modo HTTP (endpoint em `/mcp`) |
-| `MCP_ALLOWED_HOSTS` | — | Hosts aceitos no cabeçalho `Host` (ex.: `mcp.exemplo.com.br`); ativa a proteção contra DNS rebinding |
+| `GUACAMOLE_URL` | — | Base URL, including the context path (e.g. `https://host/guacamole`) |
+| `GUACAMOLE_USERNAME` / `GUACAMOLE_PASSWORD` | — | Guacamole user |
+| `GUACAMOLE_VERIFY_SSL` | `true` | `false` for self-signed certificates |
+| `GUACAMOLE_DATA_SOURCES` | all | E.g. `mysql,ldap` to restrict them |
+| `GUACAMOLE_COMMAND_TIMEOUT` | `60` | Default timeout per command (s) |
+| `GUACAMOLE_SESSION_IDLE_TIMEOUT` | `900` | Closes idle sessions after N s |
+| `GUACAMOLE_LOG_LEVEL` | `WARNING` | Log on stderr |
+| `MCP_TRANSPORT` | `stdio` | `http` to serve over Streamable HTTP (see below) |
+| `MCP_HOST` / `MCP_PORT` | `127.0.0.1` / `8000` | Address for HTTP mode (endpoint at `/mcp`) |
+| `MCP_ALLOWED_HOSTS` | — | Hosts accepted in the `Host` header (e.g. `mcp.example.com`); enables DNS rebinding protection |
 
-## Servidor central via HTTP / Docker (preparado, ainda não recomendado)
+## Central server over HTTP / Docker (ready, not recommended yet)
 
-O modo HTTP permite rodar um único servidor para toda a equipe:
+HTTP mode lets a single server run for the whole team:
 
 ```sh
-cp .env.example .env   # preencha GUACAMOLE_* e MCP_ALLOWED_HOSTS
+cp .env.example .env   # fill in GUACAMOLE_* and MCP_ALLOWED_HOSTS
 docker compose up -d --build
 ```
 
-O container escuta só no loopback do host (`127.0.0.1:8000`); publique por um proxy reverso
-com HTTPS. Cada pessoa configura assim:
+The container listens only on the host's loopback (`127.0.0.1:8000`); publish it through a reverse
+proxy with HTTPS. Each person configures it like this:
 
 ```sh
-claude mcp add --transport http guacamole https://mcp-guacamole.exemplo.com.br/mcp
+claude mcp add --transport http guacamole https://mcp-guacamole.example.com/mcp
 ```
 
-> **Atenção — antes de usar em produção:**
-> - O endpoint **não tem autenticação**: qualquer pessoa que alcance a URL executa comandos
->   em todos os servidores a que o usuário do Guacamole tem acesso.
-> - Todos os clientes usam o **mesmo usuário do Guacamole** (a auditoria não identifica quem
->   executou o comando) e **compartilham as sessões SSH** (`cd`/variáveis de um afetam os outros).
-> - As sessões ficam em memória: rode uma única réplica.
+> **Warning — before using it in production:**
+> - The endpoint **has no authentication**: anyone who can reach the URL can run commands
+>   on every server the Guacamole user has access to.
+> - All clients use the **same Guacamole user** (the audit trail does not identify who
+>   ran the command) and **share the SSH sessions** (one client's `cd`/variables affect the others).
+> - Sessions are kept in memory: run a single replica.
 >
-> Para uso real, falta autenticação por usuário (credenciais ou token do Guacamole por
-> requisição, ou OAuth/SSO) com sessões separadas por usuário.
+> Real-world use still needs per-user authentication (Guacamole credentials or token per
+> request, or OAuth/SSO) with separate sessions for each user.
 
-## Requisitos e limitações (SSH)
+## Requirements and limitations (SSH)
 
-- As credenciais SSH precisam estar **salvas na conexão** do Guacamole (sem prompt interativo
-  de login) e a conexão não pode ser *read-only*.
-- O shell remoto deve ser POSIX (bash, sh, zsh, dash, ash) com `base64` e `printf`.
-- guacd ≥ 1.1 (testado com guacamole/guacd **1.6.0**).
-- Usuários com 2FA (TOTP/Duo) no Guacamole não são suportados — use um usuário de serviço.
-- Comandos não podem ser interativos (stdin é `/dev/null`); use `--no-pager`, `top -b -n 1`, etc.
-- Saída limitada a 200 KB por comando.
-- Os comandos aparecem nas gravações de sessão (*session recording*) do Guacamole, se habilitadas.
+- The SSH credentials must be **saved in the Guacamole connection** (no interactive login
+  prompt) and the connection cannot be *read-only*.
+- The remote shell must be POSIX (bash, sh, zsh, dash, ash) with `base64` and `printf`.
+- guacd ≥ 1.1 (tested with guacamole/guacd **1.6.0**).
+- Users with 2FA (TOTP/Duo) in Guacamole are not supported — use a service user.
+- Commands cannot be interactive (stdin is `/dev/null`); use `--no-pager`, `top -b -n 1`, etc.
+- Output is limited to 200 KB per command.
+- Commands appear in Guacamole's session recordings, if enabled.
 
-## Segurança
+## Security
 
-O Claude Code pede confirmação antes de cada `run_command`, a menos que você libere a ferramenta
-(`mcp__guacamole__run_command`) nas permissões. Use um usuário do Guacamole com acesso apenas às
-conexões necessárias e, idealmente, contas SSH com privilégios mínimos.
+Claude Code asks for confirmation before each `run_command`, unless you allow the tool
+(`mcp__guacamole__run_command`) in the permissions. Use a Guacamole user with access only to the
+connections it needs and, ideally, SSH accounts with least privilege.
 
-As ferramentas de administração têm o alcance das permissões do usuário configurado: com
-`ADMINISTER`, ele cria administradores, muda o destino de qualquer conexão e apaga usuários. Dê
-permissões de administração só a quem vai administrar pelo MCP e não libere as ferramentas de
-escrita (`create_*`, `update_*`, `delete_*`) sem confirmação.
+The administration tools reach as far as the configured user's permissions: with
+`ADMINISTER`, it can create administrators, change the target of any connection and delete users.
+Give administration permissions only to those who will administer through the MCP server, and do not
+allow the write tools (`create_*`, `update_*`, `delete_*`) without confirmation.
 
-## Testes
+## Tests
 
 ```sh
 uv run pytest
 ```
 
-## Licença
+## License
 
 Copyright (C) 2026 Leonardo Galves
 
-Este programa é software livre: você pode redistribuí-lo e/ou modificá-lo sob os termos da
-[GNU Affero General Public License](LICENSE) publicada pela Free Software Foundation, na versão 3
-da licença ou (a seu critério) qualquer versão posterior.
+This program is free software: you can redistribute it and/or modify it under the terms of the
+[GNU Affero General Public License](LICENSE) as published by the Free Software Foundation, either
+version 3 of the License, or (at your option) any later version.
 
-Se você modificar este servidor e disponibilizá-lo a usuários pela rede, a AGPL exige que o
-código-fonte da versão modificada seja oferecido a esses usuários.
+If you modify this server and make it available to users over a network, the AGPL requires that the
+source code of the modified version be offered to those users.
