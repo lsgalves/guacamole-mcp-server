@@ -117,15 +117,15 @@ claude mcp add guacamole \
   -e GUACAMOLE_URL=https://guacamole.exemplo.com.br/guacamole \
   -e GUACAMOLE_USERNAME=seu.usuario \
   -e GUACAMOLE_PASSWORD='sua-senha' \
-  -- uvx --from git+https://github.com/lsgalves/guacamole-mcp-server@v0.2.0 guacamole-mcp-server
+  -- uvx --from git+https://github.com/lsgalves/guacamole-mcp-server@v0.3.0 guacamole-mcp-server
 ```
 
 Ou em `.mcp.json` (veja `.mcp.json.example`). Evite versionar a senha: use
 `"GUACAMOLE_PASSWORD": "${GUACAMOLE_PASSWORD}"` e exporte a variável no shell.
 
 - **Repositório privado:** o `uv` usa as credenciais do Git da sua máquina. Com chave SSH, use
-  `git+ssh://git@github.com/lsgalves/guacamole-mcp-server.git@v0.2.0`.
-- **Versões:** o sufixo `@v0.2.0` fixa uma tag. Para atualizar, troque a tag na configuração.
+  `git+ssh://git@github.com/lsgalves/guacamole-mcp-server.git@v0.3.0`.
+- **Versões:** o sufixo `@v0.3.0` fixa uma tag. Para atualizar, troque a tag na configuração.
   Sem tag, o `uvx` usa a branch padrão e mantém em cache a versão baixada; rode
   `uvx --refresh --from git+... guacamole-mcp-server` para buscar a mais recente.
 
@@ -142,7 +142,7 @@ claude mcp add guacamole -e ... -- uv run --project /caminho/para/guacamole-mcp-
 Atualize `version` em `pyproject.toml`, faça commit e crie a tag correspondente:
 
 ```sh
-git tag v0.2.0 && git push origin v0.2.0
+git tag v0.3.0 && git push origin v0.3.0
 ```
 
 ### Variáveis de ambiente
@@ -213,3 +213,14 @@ escrita (`create_*`, `update_*`, `delete_*`) sem confirmação.
 ```sh
 uv run pytest
 ```
+
+## Licença
+
+Copyright (C) 2026 Leonardo Galves
+
+Este programa é software livre: você pode redistribuí-lo e/ou modificá-lo sob os termos da
+[GNU Affero General Public License](LICENSE) publicada pela Free Software Foundation, na versão 3
+da licença ou (a seu critério) qualquer versão posterior.
+
+Se você modificar este servidor e disponibilizá-lo a usuários pela rede, a AGPL exige que o
+código-fonte da versão modificada seja oferecido a esses usuários.

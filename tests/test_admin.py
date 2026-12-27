@@ -412,3 +412,33 @@ async def test_active_connections_are_named(guac):
         "identifier": "a1", "connection": "Clientes/Linux/L-24410-WEB-03", "connection_identifier": "650",
         "username": "ana", "remote_host": "10.9.9.1", "started": _timestamp(1760000000000), "data_source": "mysql",
     }]
+
+
+# (readOnly, destructive, idempotent, openWorld)
+READ, CREATE = (True, False, True, False), (False, False, False, False)
+CHANGE, CHANGE_BY_LOOKUP = (False, True, True, False), (False, True, False, False)
+TOOL_HINTS = {
+    "run_command": (False, True, False, True),
+    "close_session": CHANGE,
+    **dict.fromkeys((
+        "list_connections", "list_sessions", "get_current_user", "get_connection", "list_connection_groups",
+        "list_active_connections", "list_users", "get_user", "list_user_groups", "get_user_group",
+    ), READ),
+    **dict.fromkeys(("create_connection", "create_connection_group", "create_user", "create_user_group"), CREATE),
+    **dict.fromkeys((
+        "update_user", "delete_user", "update_user_group", "delete_user_group", "update_group_members",
+        "update_permissions",
+    ), CHANGE),
+    **dict.fromkeys((
+        "update_connection", "delete_connection", "update_connection_group", "delete_connection_group",
+    ), CHANGE_BY_LOOKUP),
+}
+
+
+async def test_every_tool_sets_all_hints():
+    hints = {}
+    for tool in await server.mcp.list_tools():
+        a = tool.annotations
+        assert a is not None, tool.name
+        hints[tool.name] = (a.readOnlyHint, a.destructiveHint, a.idempotentHint, a.openWorldHint)
+    assert hints == TOOL_HINTS

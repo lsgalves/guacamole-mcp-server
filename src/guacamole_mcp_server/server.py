@@ -13,6 +13,7 @@ from typing import Literal
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import ToolAnnotations
 
 from .admin import GuacamoleAdmin
 from .api import Connection, ConnectionGroup, GuacamoleAPI, GuacamoleError
@@ -238,7 +239,21 @@ def _admin() -> GuacamoleAdmin:
     return _mgr().admin
 
 
-@mcp.tool()
+# Tool hints. Every tool sets all four explicitly, since the MCP defaults (destructive, open world)
+# do not fit most of them. openWorldHint is false for what stays within the configured Guacamole
+# (or this process) and true only for run_command, which can reach anything from the server.
+READ = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+# Only adds an object; a repeated call is a new POST, not a no-op.
+CREATE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
+# Overwrites or removes state; repeating the call leaves the same final state.
+CHANGE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False)
+# Same, but the target is looked up by identifier, name or path: once it is renamed or deleted, the
+# same text may match another object (e.g. "Linux", then "Clientes/Linux"), so repeating is not safe.
+CHANGE_BY_LOOKUP = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False)
+EXECUTE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True)
+
+
+@mcp.tool(annotations=READ)
 async def list_connections(search: str | None = None, include_all: bool = False) -> list[dict]:
     """List Guacamole connections the configured user can run commands on.
 
@@ -258,7 +273,7 @@ async def list_connections(search: str | None = None, include_all: bool = False)
     return [c.to_dict() for c in sorted(conns, key=lambda c: c.full_name.lower())]
 
 
-@mcp.tool()
+@mcp.tool(annotations=EXECUTE)
 async def run_command(
     connection: str,
     command: str,
@@ -304,7 +319,7 @@ async def run_command(
     return "\n".join(header) + "\n" + (result.output or "(no output)")
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ)
 async def list_sessions() -> list[dict]:
     """List SSH sessions currently kept open by this MCP server."""
     now = time.time()
@@ -321,7 +336,7 @@ async def list_sessions() -> list[dict]:
     ]
 
 
-@mcp.tool()
+@mcp.tool(annotations=CHANGE)
 async def close_session(connection: str) -> str:
     """Close the open session for a connection (a new one is opened on the next run_command)."""
     mgr = _mgr()
@@ -340,7 +355,7 @@ Permission = Literal[
 ]
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ)
 async def get_current_user() -> dict:
     """Show the Guacamole user this server acts as and what it may administer.
 
@@ -351,7 +366,7 @@ async def get_current_user() -> dict:
     return await _admin().current_user()
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ)
 async def get_connection(connection: str, history_limit: int = 10) -> dict:
     """Show a connection's settings and recent use.
 
@@ -366,7 +381,7 @@ async def get_connection(connection: str, history_limit: int = 10) -> dict:
     return await _admin().connection(connection, history_limit)
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ)
 async def list_connection_groups(search: str | None = None) -> list[dict]:
     """List connection groups (folders) with path, identifier, type and number of children.
 
@@ -376,7 +391,7 @@ async def list_connection_groups(search: str | None = None) -> list[dict]:
     return await _admin().connection_groups(search)
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ)
 async def list_active_connections(search: str | None = None) -> list[dict]:
     """List the sessions open right now in Guacamole: connection, user, remote address, start time.
 
@@ -388,7 +403,7 @@ async def list_active_connections(search: str | None = None) -> list[dict]:
     return await _admin().active_connections(search)
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ)
 async def list_users(search: str | None = None) -> list[dict]:
     """List Guacamole users: username, full name, e-mail, organization, disabled, last activity.
 
@@ -398,7 +413,7 @@ async def list_users(search: str | None = None) -> list[dict]:
     return await _admin().users(search)
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ)
 async def get_user(username: str, history_limit: int = 10, include_effective: bool = False) -> dict:
     """Show a user: attributes, user groups, permissions granted to it and recent logins.
 
@@ -411,7 +426,7 @@ async def get_user(username: str, history_limit: int = 10, include_effective: bo
     return await _admin().user(username, history_limit, include_effective)
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ)
 async def list_user_groups(search: str | None = None) -> list[dict]:
     """List user groups (name and whether disabled).
 
@@ -421,7 +436,7 @@ async def list_user_groups(search: str | None = None) -> list[dict]:
     return await _admin().user_groups(search)
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ)
 async def get_user_group(group: str) -> dict:
     """Show a user group: member users, member groups, parent groups and permissions.
 
@@ -431,7 +446,7 @@ async def get_user_group(group: str) -> dict:
     return await _admin().user_group(group)
 
 
-@mcp.tool()
+@mcp.tool(annotations=CREATE)
 async def create_connection(
     name: str,
     protocol: ConnectionProtocol,
@@ -455,7 +470,7 @@ async def create_connection(
     return await _admin().create_connection(name, protocol, parameters, group, attributes)
 
 
-@mcp.tool()
+@mcp.tool(annotations=CHANGE_BY_LOOKUP)
 async def update_connection(
     connection: str,
     name: str | None = None,
@@ -478,7 +493,7 @@ async def update_connection(
     return await _admin().update_connection(connection, name, group, parameters, attributes)
 
 
-@mcp.tool()
+@mcp.tool(annotations=CHANGE_BY_LOOKUP)
 async def delete_connection(connection: str) -> dict:
     """Delete a connection. CHANGES GUACAMOLE and cannot be undone: only when the user asked for it.
 
@@ -488,7 +503,7 @@ async def delete_connection(connection: str) -> dict:
     return await _admin().delete_connection(connection)
 
 
-@mcp.tool()
+@mcp.tool(annotations=CREATE)
 async def create_connection_group(
     name: str,
     parent: str = "ROOT",
@@ -506,7 +521,7 @@ async def create_connection_group(
     return await _admin().create_connection_group(name, parent, type, attributes)
 
 
-@mcp.tool()
+@mcp.tool(annotations=CHANGE_BY_LOOKUP)
 async def update_connection_group(
     group: str,
     name: str | None = None,
@@ -524,7 +539,7 @@ async def update_connection_group(
     return await _admin().update_connection_group(group, name, parent, attributes)
 
 
-@mcp.tool()
+@mcp.tool(annotations=CHANGE_BY_LOOKUP)
 async def delete_connection_group(group: str) -> dict:
     """Delete an empty connection group. CHANGES GUACAMOLE: only when the user asked for it.
 
@@ -537,7 +552,7 @@ async def delete_connection_group(group: str) -> dict:
     return await _admin().delete_connection_group(group)
 
 
-@mcp.tool()
+@mcp.tool(annotations=CREATE)
 async def create_user(username: str, password: str | None = None, attributes: Values | None = None) -> dict:
     """Create a user. CHANGES GUACAMOLE: only when the user asked for this change.
 
@@ -554,7 +569,7 @@ async def create_user(username: str, password: str | None = None, attributes: Va
     return await _admin().create_user(username, password, attributes)
 
 
-@mcp.tool()
+@mcp.tool(annotations=CHANGE)
 async def update_user(
     username: str,
     password: str | None = None,
@@ -573,7 +588,7 @@ async def update_user(
     return await _admin().update_user(username, password, disabled, attributes)
 
 
-@mcp.tool()
+@mcp.tool(annotations=CHANGE)
 async def delete_user(username: str) -> dict:
     """Delete a user. CHANGES GUACAMOLE and cannot be undone (prefer update_user disabled=true):
     only when the user asked for it.
@@ -584,7 +599,7 @@ async def delete_user(username: str) -> dict:
     return await _admin().delete_user(username)
 
 
-@mcp.tool()
+@mcp.tool(annotations=CREATE)
 async def create_user_group(name: str, attributes: Values | None = None) -> dict:
     """Create a user group. CHANGES GUACAMOLE: only when the user asked for this change.
 
@@ -597,7 +612,7 @@ async def create_user_group(name: str, attributes: Values | None = None) -> dict
     return await _admin().create_user_group(name, attributes)
 
 
-@mcp.tool()
+@mcp.tool(annotations=CHANGE)
 async def update_user_group(group: str, disabled: bool | None = None, attributes: Values | None = None) -> dict:
     """Enable/disable a user group or set its attributes. CHANGES GUACAMOLE: only when the user asked for it.
 
@@ -609,7 +624,7 @@ async def update_user_group(group: str, disabled: bool | None = None, attributes
     return await _admin().update_user_group(group, disabled, attributes)
 
 
-@mcp.tool()
+@mcp.tool(annotations=CHANGE)
 async def delete_user_group(group: str) -> dict:
     """Delete a user group (members lose what it grants). CHANGES GUACAMOLE and cannot be undone:
     only when the user asked for it.
@@ -620,7 +635,7 @@ async def delete_user_group(group: str) -> dict:
     return await _admin().delete_user_group(group)
 
 
-@mcp.tool()
+@mcp.tool(annotations=CHANGE)
 async def update_group_members(
     group: str,
     add_users: list[str] | None = None,
@@ -640,7 +655,7 @@ async def update_group_members(
     return await _admin().update_group_members(group, add_users, remove_users, add_groups, remove_groups)
 
 
-@mcp.tool()
+@mcp.tool(annotations=CHANGE)
 async def update_permissions(
     target_type: Literal["connection", "connection_group", "user", "user_group", "system"],
     target: str | None = None,
